@@ -24,7 +24,17 @@ public enum BrisnetFile {
         static let minimumFields = 900
     }
 
+    /// Reads the data file, or the .zip it was downloaded in.
     public static func parse(_ data: Data) throws -> BrisnetCard {
+        if Zip.isZip(data) {
+            let files = try Zip.files(in: data)
+            // The card is the .DRF entry; fall back to whichever entry reads as one.
+            let ordered = files.filter { $0.name.lowercased().hasSuffix(".drf") } + files.filter { !$0.name.lowercased().hasSuffix(".drf") }
+            for file in ordered where !Zip.isZip(file.contents) {
+                if let card = try? parse(file.contents) { return card }
+            }
+            throw Failure.notABrisnetFile
+        }
         guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
             throw Failure.notABrisnetFile
         }

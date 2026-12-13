@@ -108,14 +108,13 @@ struct RacesView: View {
         }
     }
 
-    /// Reads a Brisnet single-file past performance file chosen in Files.
+    /// Reads a Brisnet single-file past performance file chosen in Files, zipped or not.
     private func loadFile(_ result: Result<URL, Error>) {
         guard case .success(let url) = result else { return }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url), let card = try? BrisnetFile.parse(data) else {
-            store.say(url.pathExtension.lowercased() == "zip" ? "Unzip it first, then choose the .DRF file inside"
-                                                              : "That isn't a Brisnet data file")
+            store.say("That isn't a Brisnet data file")
             return
         }
         var summary = AppState.ImportSummary()

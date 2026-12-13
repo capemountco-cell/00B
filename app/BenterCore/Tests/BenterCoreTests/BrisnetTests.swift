@@ -3,13 +3,17 @@ import XCTest
 
 final class BrisnetTests: XCTestCase {
     /// One row in the single-file layout; `set` uses Brisnet's one-based field numbers.
-    func row(_ set: [Int: String]) -> String {
+    static func row(_ set: [Int: String]) -> String {
         var f = Array(repeating: "", count: 1435)
         for (k, v) in set { f[k - 1] = v }
         return f.joined(separator: ",")
     }
 
     func horse(race: Int, post: Int, name: String, extra: [Int: String] = [:]) -> String {
+        Self.horse(race: race, post: post, name: name, extra: extra)
+    }
+
+    static func horse(race: Int, post: Int, name: String, extra: [Int: String] = [:]) -> String {
         var set: [Int: String] = [
             1: "\"AQU\"", 2: "20261213", 3: "\(race)", 4: "\(post)", 6: "1320", 7: "\"D\"", 12: "50000",
             28: "\"SMITH, JOHN\"", 33: "\"ORTIZ I JR\"", 43: "\"\(post)\"", 44: "4.50", 45: "\"\(name)\"", 51: "122",

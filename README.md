@@ -1,24 +1,33 @@
 # Benter
 
-Blank
+A native iPhone and Mac app for Benter-style horse race handicapping: a fundamental
+model blended with the public odds, Kelly staking, and a paper-bet ledger that shows
+whether the model actually beats the crowd.
 
-This project was built with [Lovable](https://lovable.dev).
+## Layout
 
-## Build with Lovable
+- `app/BenterCore` — Swift package with all the logic (odds, model, Kelly, Harville,
+  training, ledger) and its unit tests. `swift test` runs them on macOS or Linux.
+- `app/Benter` — SwiftUI screens shared by the iOS and macOS targets.
+- `app/project.yml` — XcodeGen spec. Run `xcodegen generate` in `app/` to get `Benter.xcodeproj`.
+- `supabase/functions/benter-api` — the one server endpoint (Supabase project `fillsign`).
+  It holds the OpenAI key, reads race cards, writes briefs and stores cloud backups.
+- `supabase/migrations` — the `benter_*` tables the endpoint uses.
+- `.github/workflows/build.yml` — runs the tests, builds an unsigned `.ipa` and an
+  ad-hoc signed `.dmg`, and uploads both as workflow artifacts.
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/3fc3bb73-b753-4a42-b326-0d00a4da0b0c).
+## Server setup
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+The endpoint needs one secret in Supabase (Edge Functions → Secrets):
 
-## Development
+- `BENTER_OPENAI_API_KEY` — an OpenAI key made for this project only.
+- `BENTER_OPENAI_MODEL` — optional; overrides the default model.
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+Without the key the app works fully except "Read the card" and "Write a brief".
 
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
-```
+## Install
+
+- iPhone: sideload `Benter.ipa` with Sideloadly.
+- Mac: open `Benter.dmg`, drag Benter to Applications, then right-click → Open the first time.
+
+Benter is a practice and analysis tool. It places no real bets.

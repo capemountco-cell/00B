@@ -1,0 +1,82 @@
+name: Build Benter (iOS + Mac)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["app/**", ".github/workflows/build.yml"]
+  pull_request:
+    paths: ["app/**", ".github/workflows/build.yml"]
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unit tests (model, staking, ledger)
+        working-directory: app/BenterCore
+        run: swift test 2>&1 | tail -40
+
+      - name: Generate the Xcode project
+        working-directory: app
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build iOS app (unsigned)
+        working-directory: app
+        run: |
+          set -o pipefail
+          xcodebuild -project Benter.xcodeproj -scheme Benter -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build-ios \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build-ios.log 2>&1 || { grep -E "error:" -A4 build-ios.log | head -150; tail -30 build-ios.log; exit 1; }
+          grep -E "warning: (unre|var)|BUILD SUCCEEDED" build-ios.log | head -20 || true
+          test -f build-ios/Build/Products/Release-iphoneos/Benter.app/Benter
+
+      - name: Package IPA
+        working-directory: app
+        run: |
+          mkdir -p Payload
+          cp -R build-ios/Build/Products/Release-iphoneos/Benter.app Payload/
+          zip -qry Benter.ipa Payload
+          unzip -l Benter.ipa | grep -E "Benter.app/(Benter|Info.plist|Assets.car)$"
+          ls -la Benter.ipa
+
+      - name: Build Mac app (ad-hoc signed)
+        working-directory: app
+        run: |
+          set -o pipefail
+          xcodebuild -project Benter.xcodeproj -scheme BenterMac -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath build-mac \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
+            build > build-mac.log 2>&1 || { grep -E "error:" -A4 build-mac.log | head -150; tail -30 build-mac.log; exit 1; }
+          APP=build-mac/Build/Products/Release/Benter.app
+          test -f "$APP/Contents/MacOS/Benter"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          lipo -archs "$APP/Contents/MacOS/Benter"
+
+      - name: Package DMG
+        working-directory: app
+        run: |
+          mkdir -p dmgroot
+          cp -R build-mac/Build/Products/Release/Benter.app dmgroot/
+          ln -s /Applications dmgroot/Applications
+          hdiutil create -volname Benter -srcfolder dmgroot -ov -format UDZO Benter.dmg
+          ls -la Benter.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Benter-ipa
+          path: app/Benter.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Benter-dmg
+          path: app/Benter.dmg

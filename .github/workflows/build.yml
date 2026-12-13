@@ -2,9 +2,6 @@ name: Build Benter (iOS + Mac)
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["claude/**"]
-    paths: ["app/**", ".github/workflows/build.yml"]
   pull_request:
     paths: ["app/**", ".github/workflows/build.yml"]
 
@@ -21,7 +18,9 @@ jobs:
 
       - name: Unit tests (model, staking, ledger)
         working-directory: app/BenterCore
-        run: swift test 2>&1 | tail -40
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tail -40
 
       - name: Generate the Xcode project
         working-directory: app
@@ -71,6 +70,33 @@ jobs:
           ln -s /Applications dmgroot/Applications
           hdiutil create -volname Benter -srcfolder dmgroot -ov -format UDZO Benter.dmg
           ls -la Benter.dmg
+
+      - name: Screenshots in the iPhone simulator
+        working-directory: app
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9]( Pro)? \(" | head -1 | grep -oE "[0-9A-F-]{36}")
+          echo "simulator $UDID"
+          xcodebuild -project Benter.xcodeproj -scheme Benter -configuration Debug -sdk iphonesimulator \
+            -destination "id=$UDID" -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO \
+            build > build-sim.log 2>&1 || { grep -E "error:" -A4 build-sim.log | head -80; exit 1; }
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance dark
+          xcrun simctl install "$UDID" build-sim/Build/Products/Debug-iphonesimulator/Benter.app
+          mkdir -p shots
+          for screen in onboarding races race add bets model guide; do
+            xcrun simctl launch "$UDID" com.capemount.benter -demo $screen
+            sleep 7
+            xcrun simctl io "$UDID" screenshot shots/$screen.png
+            xcrun simctl terminate "$UDID" com.capemount.benter || true
+          done
+          ls -la shots
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Benter-screenshots
+          path: app/shots
 
       - uses: actions/upload-artifact@v4
         with:

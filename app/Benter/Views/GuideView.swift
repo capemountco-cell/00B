@@ -35,7 +35,11 @@ struct GuideView: View {
         ("Benter (1994), Computer Based Horse Race Handicapping and Wagering Systems", "https://gwern.net/doc/statistics/decision/1994-benter.pdf"),
         ("Bolton & Chapman (1986), Searching for Positive Returns at the Track", "https://gwern.net/doc/statistics/decision/1986-bolton.pdf"),
         ("Kelly (1956), A New Interpretation of Information Rate", "https://www.princeton.edu/~wbialek/rome/refs/kelly_56.pdf"),
+        ("Benter, Miel & Turnbough (1996), Modelling Distance Preference in Thoroughbred Racehorses", "https://www.mathsportinternational.com/anziam/Mathsport%203.pdf#page=212"),
+        ("Hausch, Ziemba & Rubinstein (1981), Efficiency of the Market for Racetrack Betting", "https://doi.org/10.1287/mnsc.27.12.1435"),
         ("Thaler & Ziemba (1988), Parimutuel Betting Markets", "https://www.aeaweb.org/articles?id=10.1257/jep.2.2.161"),
+        ("Silverman & Suchard (2013), Regularized Conditional Logistic Regression With Frailty", "https://www.ubplj.org/index.php/jpm/article/view/595"),
+        ("Sugiura (2026), Leakage-aware Evaluation for Horse-race Prediction", "https://pmc.ncbi.nlm.nih.gov/articles/PMC13646064/"),
     ]
 
     var body: some View {

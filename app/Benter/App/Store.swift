@@ -23,7 +23,11 @@ final class Store {
     nonisolated static var fileURL: URL { directory.appendingPathComponent("state.json") }
 
     init() {
-        state = AppState.load(from: Store.fileURL) ?? AppState()
+        if let screen = Demo.screen {
+            state = screen == "onboarding" ? AppState() : Demo.state()
+        } else {
+            state = AppState.load(from: Store.fileURL) ?? AppState()
+        }
     }
 
     /// Every change to saved data goes through here so it reaches the disk.
@@ -38,6 +42,7 @@ final class Store {
     }
 
     func flush() {
+        if Demo.screen != nil { return }
         try? state.save(to: Store.fileURL)
     }
 
@@ -117,5 +122,39 @@ final class Store {
             s.startingBankroll = bankroll
             s.onboarded = true
         }
+    }
+}
+
+/// Launching with "-demo <screen>" shows made-up data without touching what's saved.
+/// Used to take screenshots in CI.
+enum Demo {
+    static var screen: String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-demo"), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }
+
+    static func state() -> AppState {
+        var s = AppState()
+        s.onboarded = true
+        s.params.minEdge = 0.03
+        let winners = [1, 4, 0, 2, 1, 6, 4, 1]
+        for (n, w) in winners.enumerated() {
+            var race = SampleData.race()
+            race.raceNumber = n + 1
+            for i in race.runners.indices { race.runners[i].odds = (race.runners[i].odds ?? 5) * (0.8 + 0.07 * Double((i * 3 + n * 5) % 7)) }
+            s.upsert(race)
+            let pick = race.runners[[4, 4, 0, 2, 7, 6, 4, 2][n]]
+            _ = try? s.placeBet(raceID: race.id, runnerID: pick.id, kind: .win, stake: Double(12 + n * 2))
+            s.settle(raceID: race.id, order: [race.runners[w].id, race.runners[(w + 2) % 8].id, race.runners[(w + 5) % 8].id])
+        }
+        var live = SampleData.race()
+        live.track = "Aqueduct"
+        live.raceNumber = 7
+        live.runners[4].odds = 9
+        live.notes = ""
+        s.upsert(live)
+        _ = try? s.placeBet(raceID: live.id, runnerID: live.runners[4].id, kind: .win, stake: 18)
+        return s
     }
 }

@@ -8,3 +8,5 @@ app/dmgroot/
 app/*.ipa
 app/*.dmg
 app/*.log
+app/build-sim/
+app/shots/

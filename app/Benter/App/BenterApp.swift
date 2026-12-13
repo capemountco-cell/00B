@@ -48,12 +48,14 @@ struct RootView: View {
 }
 
 struct MainTabs: View {
+    @State private var tab = ["bets": 1, "model": 2, "guide": 3][Demo.screen ?? ""] ?? 0
+
     var body: some View {
-        TabView {
-            RacesView().tabItem { Label("Races", systemImage: "flag.checkered") }
-            BetsView().tabItem { Label("Bets", systemImage: "list.bullet.rectangle") }
-            ModelView().tabItem { Label("Model", systemImage: "slider.horizontal.3") }
-            GuideView().tabItem { Label("Guide", systemImage: "book") }
+        TabView(selection: $tab) {
+            RacesView().tabItem { Label("Races", systemImage: "flag.checkered") }.tag(0)
+            BetsView().tabItem { Label("Bets", systemImage: "list.bullet.rectangle") }.tag(1)
+            ModelView().tabItem { Label("Model", systemImage: "slider.horizontal.3") }.tag(2)
+            GuideView().tabItem { Label("Guide", systemImage: "book") }.tag(3)
         }
         #if os(iOS)
         .toolbarBackground(.visible, for: .tabBar)

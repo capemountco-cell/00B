@@ -87,10 +87,12 @@ struct ModelView: View {
                 HStack(spacing: 0) {
                     evidence("Races", "\(report.races)", .white)
                     evidence("Model fit", String(format: "%.3f", report.r2Model),
-                             report.r2Model > report.r2Public ? Palette.good : .white)
+                             report.races >= needed && report.r2Model > report.r2Public ? Palette.good : .white)
                     evidence("Crowd fit", String(format: "%.3f", report.r2Public), Palette.dim)
                 }
-                BodyText(report.r2Model > report.r2Public
+                BodyText(report.races < needed
+                         ? "Only \(report.races) official races so far. That's too few to tell skill from luck, so read these as placeholders. Fit is Benter's pseudo R², higher is better."
+                         : report.r2Model > report.r2Public
                          ? "The model explains winners better than the odds alone on these races. Fit is Benter's pseudo R², higher is better."
                          : "So far the odds alone explain winners at least as well as the model. Fit is Benter's pseudo R², higher is better.")
                 if calibration.count >= 2 {

@@ -17,7 +17,7 @@ struct BetsView: View {
                 StatTile(label: "Bankroll", value: Fmt.money(store.state.bankroll))
                 StatTile(label: "Profit", value: Fmt.signedMoney(summary.profit),
                          tint: summary.profit > 0 ? Palette.good : (summary.profit < 0 ? Palette.bad : .white))
-                StatTile(label: "Return on stakes", value: summary.settled > 0 ? Fmt.signedPct(summary.roi) : "—")
+                StatTile(label: "Return", value: summary.settled > 0 ? Fmt.signedPct(summary.roi) : "—")
                 StatTile(label: "Hit rate", value: summary.settled > 0 ? Fmt.pct(summary.hitRate) : "—")
             }
             if let drift = summary.meanDrift {

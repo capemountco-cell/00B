@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import BenterCore
 
 struct RacesView: View {
@@ -6,6 +7,7 @@ struct RacesView: View {
     @State private var path: [UUID] = []
     @State private var adding = false
     @State private var picking = false
+    @State private var importing = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -20,6 +22,8 @@ struct RacesView: View {
                 if store.state.races.isEmpty {
                     emptyState
                 } else {
+                    Button { importing = true } label: { Label("Load a Brisnet data file", systemImage: "square.and.arrow.down") }
+                        .buttonStyle(PillButtonStyle(kind: .secondary, large: false))
                     slip
                     ForEach(store.state.races) { race in
                         NavigationLink(value: race.id) { RaceRow(race: race) }
@@ -52,6 +56,7 @@ struct RacesView: View {
                 if Demo.screen == "pick" { picking = true }
             }
             .sheet(isPresented: $picking) { PickSheet() }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in loadFile(result) }
             .sheet(isPresented: $adding) {
                 NewRaceSheet { race in
                     store.update { $0.upsert(race) }
@@ -103,14 +108,32 @@ struct RacesView: View {
         }
     }
 
+    /// Reads a Brisnet single-file past performance file chosen in Files.
+    private func loadFile(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), let card = try? BrisnetFile.parse(data) else {
+            store.say(url.pathExtension.lowercased() == "zip" ? "Unzip it first, then choose the .DRF file inside"
+                                                              : "That isn't a Brisnet data file")
+            return
+        }
+        var summary = AppState.ImportSummary()
+        store.update { summary = $0.importCard(card) }
+        let count = summary.added + summary.updated
+        store.say("\(count) race\(count == 1 ? "" : "s") loaded with past performances")
+    }
+
     private var emptyState: some View {
         GlassPanel {
             Text("No races yet")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(.white)
-            BodyText("Screenshot a race card in your betting app and Benter reads the runners and odds. Or type one in by hand.")
+            BodyText("Load a Brisnet data file to fill in a whole day's card with each horse's record. Or screenshot a race card in your betting app and Benter reads the runners and odds.")
             Button { adding = true } label: { Label("Add a race", systemImage: "plus") }
                 .buttonStyle(PillButtonStyle())
+            Button { importing = true } label: { Label("Load a Brisnet data file", systemImage: "square.and.arrow.down") }
+                .buttonStyle(PillButtonStyle(kind: .secondary))
             Button("Try a sample race") {
                 let race = SampleData.race()
                 store.update { $0.upsert(race) }

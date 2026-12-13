@@ -28,7 +28,7 @@ struct GuideView: View {
         Topic(title: "The Simons parallel",
               body: "Same playbook as a quant fund: many small bets with a measured edge, sizing by Kelly, obsessive data cleaning, and constant checks that predictions match outcomes. The difference is cost. A stock trade costs a few hundredths of a percent; a win bet costs about 17% before you start."),
         Topic(title: "What the app does",
-              body: "Crowd: the odds with the track's take removed. Model: your inputs through a multinomial logit, blended with the crowd in log space. Edge: expected profit per dollar after a haircut for late odds moves. Stake: Kelly for outcomes where only one can win, scaled down and capped per race. Place, show and exacta chances use Harville's formula with Benter's corrections (0.81 for second, 0.65 for third)."),
+              body: "Crowd: the odds with the track's take removed. Model: your inputs through a multinomial logit, blended with the crowd in log space. Edge: expected profit per dollar after a haircut for late odds moves. Stake: Kelly for outcomes where only one can win, scaled down and capped per race. Place, show and exacta chances use Harville's formula with Benter's corrections (0.81 for second, 0.65 for third). Training learns from second and third place too (Bolton and Chapman), is checked on races it has not seen, and stakes stay small until that check is passed. Each horse's runs build a distance preference curve (Benter, Miel and Turnbough)."),
     ]
 
     private let papers: [(String, String)] = [

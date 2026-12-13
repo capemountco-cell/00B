@@ -33,6 +33,28 @@ public enum Trainer {
         }
     }
 
+    /// Bolton and Chapman's rank-order "explosion": second place is treated as the winner of a race
+    /// among everyone but the winner, and third likewise. Up to `depth` choice sets per race.
+    public static func explodedSet(from races: [Race], depth: Int = 3) -> [TrainingRace] {
+        var out: [TrainingRace] = []
+        for race in races {
+            let runners = race.active
+            guard runners.count >= 2 else { continue }
+            let z = Engine.zScores(runners: runners)
+            let fallback = Double(runners.count - 1)
+            let pub = Engine.publicProbabilities(odds: runners.map { $0.workingOdds ?? fallback })
+            var remaining = Array(runners.indices)
+            for id in race.finishOrder.prefix(depth) {
+                guard remaining.count >= 2, let idx = runners.firstIndex(where: { $0.id == id }),
+                      let pos = remaining.firstIndex(of: idx) else { break }
+                out.append(TrainingRace(z: remaining.map { z[$0] },
+                                        publicProbs: Engine.normalise(remaining.map { pub[$0] }), winner: pos))
+                remaining.remove(at: pos)
+            }
+        }
+        return out
+    }
+
     /// Gradient ascent with backtracking on a concave objective.
     static func maximise(_ x0: [Double], iterations: Int = 400, _ f: ([Double]) -> (value: Double, grad: [Double])) -> [Double] {
         var x = x0
@@ -123,18 +145,26 @@ public enum Trainer {
         return FitReport(races: data.count, lossModel: lm / n, lossPublic: lp / n, lossUniform: lu / n)
     }
 
-    /// Refits weights and blend from settled races and returns the updated parameters.
-    public static func train(races: [Race], params: ModelParams) -> ModelParams {
-        let data = trainingSet(from: races)
-        guard data.count >= minimumRaces else { return params }
-        var out = params
+    /// Refits weights (using first, second and third) and the blend (winners only), whatever the sample size.
+    public static func fit(races: [Race], base: ModelParams) -> ModelParams {
+        let winners = trainingSet(from: races)
+        guard !winners.isEmpty else { return base }
+        var out = base
         let prior = Factor.allCases.map { $0.defaultWeight }
-        let w = fitWeights(data, prior: prior)
+        let w = fitWeights(explodedSet(from: races), prior: prior)
         for (k, f) in Factor.allCases.enumerated() { out.setWeight(f, w[k]) }
-        let ab = fitBlend(data, weights: w)
+        let ab = fitBlend(winners, weights: w)
         out.alpha = ab.alpha
         out.beta = ab.beta
-        out.trainedOnRaces = data.count
+        return out
+    }
+
+    /// Refits from settled races once there are enough, and returns the updated parameters.
+    public static func train(races: [Race], params: ModelParams) -> ModelParams {
+        let count = trainingSet(from: races).count
+        guard count >= minimumRaces else { return params }
+        var out = fit(races: races, base: params)
+        out.trainedOnRaces = count
         out.trainedAt = Date()
         return out
     }

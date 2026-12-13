@@ -3,7 +3,7 @@ import Foundation
 /// The handicapping inputs the fundamental model scores. Each is compared
 /// with the other runners in the same race, never across races.
 public enum Factor: String, Codable, CaseIterable, Identifiable, Sendable {
-    case speedLast, speedAvg, daysOff, jockeyWin, trainerWin, careerWin, classMove, post, weight
+    case speedLast, speedAvg, daysOff, jockeyWin, trainerWin, careerWin, classMove, post, weight, distanceFit
 
     public var id: String { rawValue }
 
@@ -18,8 +18,12 @@ public enum Factor: String, Codable, CaseIterable, Identifiable, Sendable {
         case .classMove: return "Class move"
         case .post: return "Post position"
         case .weight: return "Weight carried (lb)"
+        case .distanceFit: return "Suits today's distance"
         }
     }
+
+    /// Worked out from the horse's recorded runs, not typed in.
+    public var isComputed: Bool { self == .distanceFit }
 
     public var hint: String {
         switch self {
@@ -32,6 +36,7 @@ public enum Factor: String, Codable, CaseIterable, Identifiable, Sendable {
         case .classMove: return "-1 dropping, 0 same, +1 moving up"
         case .post: return "Gate number"
         case .weight: return "Pounds, including the jockey"
+        case .distanceFit: return "From the horse's past runs at each distance"
         }
     }
 
@@ -47,6 +52,7 @@ public enum Factor: String, Codable, CaseIterable, Identifiable, Sendable {
         case .classMove: return -0.10
         case .post: return -0.03
         case .weight: return -0.05
+        case .distanceFit: return 0.10
         }
     }
 
@@ -219,6 +225,10 @@ public struct ModelParams: Codable, Equatable, Sendable {
     public var lambdaThird: Double
     public var trainedOnRaces: Int
     public var trainedAt: Date?
+    /// When on (or never set), stakes shrink until unseen races show the model beating the crowd.
+    public var autoKelly: Bool?
+
+    public var sizesByEvidence: Bool { autoKelly ?? true }
 
     public init() {
         alpha = 0.30

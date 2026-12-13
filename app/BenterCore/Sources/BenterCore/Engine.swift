@@ -165,7 +165,9 @@ public enum Engine {
             fractions = fractions.map { $0 * params.maxRaceFraction / total }
         }
         return runners.indices.map { i in
-            let dollars = (fractions[i] * max(bankroll, 0)).rounded(.down)
+            let raw = fractions[i] * max(bankroll, 0)
+            // Tote minimum: a real but small Kelly stake becomes the $2 minimum bet.
+            let dollars = raw >= 2 ? raw.rounded(.down) : (raw >= 0.5 ? 2 : 0)
             return RunnerQuote(id: runners[i].id, odds: odds[i], oddsAreEstimated: runners[i].odds == nil,
                                publicProb: pub[i], fundamentalProb: fund[i], modelProb: model[i],
                                placeProb: ps.place[i], showProb: ps.show[i], edge: edges[i],

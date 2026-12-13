@@ -39,7 +39,7 @@ struct RacesView: View {
             .hiddenNavBar()
             .navigationDestination(for: UUID.self) { id in RaceDetailView(raceID: id) }
             .onAppear {
-                if Demo.screen == "race", path.isEmpty, let first = store.state.races.first { path = [first.id] }
+                if Demo.screen == "race" || Demo.screen == "runner", path.isEmpty, let first = store.state.races.first { path = [first.id] }
                 if Demo.screen == "add" { adding = true }
             }
             .sheet(isPresented: $adding) {

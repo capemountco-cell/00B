@@ -19,6 +19,10 @@ struct RunnerSheet: View {
     @State private var stake = ""
     @State private var loaded = false
     @State private var confirmingDelete = false
+    @State private var runDistance = ""
+    @State private var runFinish = ""
+    @State private var runField = ""
+    @State private var runDate = Date().addingTimeInterval(-30 * 86400)
 
     private var race: Race? { store.state.race(raceID) }
     private var settled: Bool { race?.isSettled ?? true }
@@ -48,13 +52,14 @@ struct RunnerSheet: View {
                 GlassPanel {
                     SectionLabel("Handicapping inputs")
                     BodyText("Fill in what you have. Blanks count as average for this field.")
-                    ForEach(Factor.allCases) { factor in
+                    ForEach(Factor.allCases.filter { !$0.isComputed }) { factor in
                         VStack(alignment: .leading, spacing: 6) {
                             Field(label: factor.title, prompt: "—", text: factorBinding(factor)).oddsKeyboard()
                             Text(factor.hint).font(.system(size: 13)).foregroundStyle(Palette.faint)
                         }
                     }
                 }
+                distancePanel
                 GlassPanel {
                     Field(label: "Jockey", prompt: "Optional", text: $jockey).wordsKeyboard()
                     Field(label: "Trainer", prompt: "Optional", text: $trainer).wordsKeyboard()
@@ -120,6 +125,81 @@ struct RunnerSheet: View {
         }
     }
 
+    /// The horse's recorded runs and what they say about today's distance (Benter, Miel and Turnbough's method).
+    private var distancePanel: some View {
+        let profile = store.state.profile(for: name)
+        let meters = race.flatMap { Distance.meters(from: $0.distance) }
+        var named = runner
+        named.name = name
+        let fit = race.flatMap { store.state.distanceFit(for: named, in: $0) }
+        let latest = (race?.date ?? Date()).addingTimeInterval(-86400)
+        return GlassPanel {
+            SectionLabel("Distance record")
+            if HorseProfile.key(name) == nil {
+                BodyText("Give the horse its real name and Benter keeps its runs from race to race.")
+            } else {
+                if let fit, let meters {
+                    Text(String(format: "%+.2f", fit))
+                        .font(.system(size: 28, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(fit > 0.02 ? Palette.good : (fit < -0.02 ? Palette.bad : .white))
+                    BodyText("How today's \(Distance.label(meters)) suits this horse against its own average, where +0.5 is a win and -0.5 is last. Few runs keep it near zero on purpose.")
+                } else if meters == nil {
+                    BodyText("Add the race distance in Edit race details to use this horse's record.")
+                } else {
+                    BodyText("No earlier runs on record. Official races add them automatically, or enter past runs below.")
+                }
+                ForEach(profile?.runs ?? []) { run in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Distance.label(run.meters)).font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
+                            Text(run.date.formatted(date: .abbreviated, time: .omitted))
+                                .font(.system(size: 13)).foregroundStyle(Palette.faint)
+                        }
+                        Spacer()
+                        Text(String(format: "%+.2f", run.performance))
+                            .font(.system(size: 17, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.dim)
+                        Button {
+                            store.update { $0.removeRun(horse: name, runID: run.id) }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").font(.system(size: 22)).foregroundStyle(Palette.faint)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove this run")
+                    }
+                }
+                Divider().overlay(Palette.hairline)
+                Field(label: "Past run distance", prompt: "6 furlongs", text: $runDistance)
+                HStack(spacing: 12) {
+                    Field(label: "Finished", prompt: "3", text: $runFinish).decimalKeyboard()
+                    Field(label: "Field size", prompt: "8", text: $runField).decimalKeyboard()
+                }
+                DatePicker(selection: $runDate, in: ...latest, displayedComponents: .date) {
+                    Text("Date").font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
+                }
+                .frame(minHeight: 44)
+                Button("Add past run") { addRun(latest: latest) }
+                    .buttonStyle(PillButtonStyle(kind: .secondary, large: false))
+                    .disabled(newRun(latest: latest) == nil)
+            }
+        }
+    }
+
+    private func newRun(latest: Date) -> PastRun? {
+        guard let meters = Distance.meters(from: runDistance), let finish = Double(runFinish), let field = Int(runField),
+              field >= 2, finish >= 1, finish <= Double(field) else { return nil }
+        return PastRun(date: min(runDate, latest), meters: meters,
+                       performance: PastRun.performance(position: finish, fieldSize: field))
+    }
+
+    private func addRun(latest: Date) {
+        guard let run = newRun(latest: latest) else { return }
+        store.update { $0.addRun(horse: name, run: run) }
+        runDistance = ""
+        runFinish = ""
+        runField = ""
+    }
+
     private func chance(_ q: RunnerQuote) -> Double {
         switch kind {
         case .place: return q.placeProb
@@ -169,7 +249,7 @@ struct RunnerSheet: View {
             x.jockey = jockey.trimmingCharacters(in: .whitespaces)
             x.trainer = trainer.trimmingCharacters(in: .whitespaces)
             x.scratched = scratched
-            for f in Factor.allCases {
+            for f in Factor.allCases where !f.isComputed {
                 let text = (factorText[f.rawValue] ?? "").trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
                 x.set(f, Double(text))
             }

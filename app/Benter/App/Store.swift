@@ -148,6 +148,10 @@ enum Demo {
             _ = try? s.placeBet(raceID: race.id, runnerID: pick.id, kind: .win, stake: Double(12 + n * 2))
             s.settle(raceID: race.id, order: [race.runners[w].id, race.runners[(w + 2) % 8].id, race.runners[(w + 5) % 8].id])
         }
+        for (i, meters) in [1000.0, 1200, 1200, 1400, 1600].enumerated() {
+            s.addRun(horse: "Marginal Gain", run: PastRun(date: Date().addingTimeInterval(Double(i - 9) * 30 * 86400), meters: meters,
+                                                          performance: [-0.2, 0.3, 0.4, 0.1, -0.3][i]))
+        }
         var live = SampleData.race()
         live.track = "Aqueduct"
         live.raceNumber = 7

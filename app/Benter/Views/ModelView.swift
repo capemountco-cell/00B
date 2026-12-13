@@ -20,12 +20,23 @@ struct ModelView: View {
                           display: String(format: "%.2f", params.alpha))
                 SliderRow(title: "Trust in the crowd", value: store.binding(\.params.beta), range: 0...1.5, step: 0.05,
                           display: String(format: "%.2f", params.beta))
-                BodyText("The crowd is hard to beat, so it starts with most of the weight. Training moves these from your own settled races.")
+                BodyText("The crowd is hard to beat, so it starts with most of the weight. Training refits the blend from winners, and the input weights from first, second and third.")
             }
             GlassPanel {
                 SectionLabel("Staking")
-                SliderRow(title: "Share of full Kelly", value: store.binding(\.params.kellyFraction), range: 0.05...1, step: 0.05,
+                Toggle(isOn: Binding(get: { store.state.params.sizesByEvidence },
+                                     set: { v in store.update { $0.params.autoKelly = v } })) {
+                    Text("Size stakes by evidence").font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
+                }
+                .tint(Palette.accent)
+                .frame(minHeight: 44)
+                SliderRow(title: params.sizesByEvidence ? "Most of full Kelly" : "Share of full Kelly",
+                          value: store.binding(\.params.kellyFraction), range: 0.05...1, step: 0.05,
                           display: Fmt.pct(params.kellyFraction))
+                if params.sizesByEvidence {
+                    Text("Using \(Fmt.pct(store.state.effectiveKellyFraction)) of full Kelly now. It stays at \(Fmt.pct(Evidence.floor)) until the model beats the odds on races it hasn't seen, then grows with the number of races.")
+                        .font(.system(size: 14)).foregroundStyle(Palette.dim).fixedSize(horizontal: false, vertical: true)
+                }
                 SliderRow(title: "Smallest edge to bet", value: store.binding(\.params.minEdge), range: 0...0.3, step: 0.01,
                           display: Fmt.pct(params.minEdge))
                 SliderRow(title: "Late-odds haircut", value: store.binding(\.params.oddsHaircut), range: 0...0.3, step: 0.01,
@@ -115,6 +126,21 @@ struct ModelView: View {
                     Text("Bars: how often runners won (%). Dots: what the model predicted. They should match.")
                         .font(.system(size: 13)).foregroundStyle(Palette.faint).fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            if let e = store.state.evidence, e.tested > 0 {
+                Divider().overlay(Palette.hairline)
+                SectionLabel("On \(e.tested) races it hadn't seen")
+                HStack(spacing: 0) {
+                    evidence("Model fit", String(format: "%.3f", e.r2Model), e.beatsCrowd ? Palette.good : Palette.bad)
+                    evidence("Crowd fit", String(format: "%.3f", e.r2Public), Palette.dim)
+                    evidence("Miss", Fmt.pct(e.calibrationError, digits: 1), .white)
+                }
+                BodyText(e.beatsCrowd
+                         ? "Trained on the earlier 80% of your races and scored on the latest 20%, the method beat the odds. Miss is the average gap between predicted and actual win rates."
+                         : "Trained on the earlier 80% of your races and scored on the latest 20%, the method did not beat the odds, so stakes stay small. Small test samples swing a lot.")
+            } else if report.races > 0 {
+                Text("The unseen-race check starts at \(Evidence.minimumRaces) official races.")
+                    .font(.system(size: 13)).foregroundStyle(Palette.faint)
             }
             Button(report.races >= needed ? "Train on \(report.races) races" : "Train (needs \(needed - report.races) more races)") {
                 var changed = false

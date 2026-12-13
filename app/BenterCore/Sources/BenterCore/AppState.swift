@@ -29,6 +29,32 @@ public struct EquityPoint: Identifiable, Equatable, Sendable {
     public var id: Int { index }
 }
 
+/// How the fitting method did on races it had not seen: trained on the earlier 80%, scored on the latest 20%.
+public struct Evidence: Codable, Equatable, Sendable {
+    public var races: Int
+    public var tested: Int
+    public var lossModel: Double
+    public var lossPublic: Double
+    public var lossUniform: Double
+    /// Average gap between predicted and actual win rates on the unseen races (0 is perfect).
+    public var calibrationError: Double
+    /// Share of full Kelly the evidence supports.
+    public var kellyFraction: Double
+
+    public var r2Model: Double { lossUniform > 0 ? 1 - lossModel / lossUniform : 0 }
+    public var r2Public: Double { lossUniform > 0 ? 1 - lossPublic / lossUniform : 0 }
+    public var beatsCrowd: Bool { tested > 0 && lossModel < lossPublic }
+
+    public static let minimumRaces = 25
+    public static let floor = 0.10
+
+    /// Small until unseen races show the model ahead of the odds, then growing slowly with sample size.
+    public static func fraction(races: Int, beatsCrowd: Bool) -> Double {
+        guard beatsCrowd else { return floor }
+        return min(0.5, max(floor, 0.5 * Double(races) / Double(races + 200)))
+    }
+}
+
 /// Everything the app saves.
 public struct AppState: Codable, Equatable, Sendable {
     public var races: [Race] = []
@@ -37,6 +63,9 @@ public struct AppState: Codable, Equatable, Sendable {
     public var startingBankroll: Double = 1000
     public var onboarded = false
     public var updatedAt = Date()
+    /// Past runs by horse, keyed by `HorseProfile.key`.
+    public var horses: [String: HorseProfile]?
+    public var evidence: Evidence?
 
     public init() {}
 
@@ -94,8 +123,98 @@ public struct AppState: Codable, Equatable, Sendable {
         updatedAt = Date()
     }
 
+    /// The Kelly share actually used: your ceiling, cut back to what the evidence supports.
+    public var effectiveKellyFraction: Double {
+        guard params.sizesByEvidence else { return params.kellyFraction }
+        return min(params.kellyFraction, evidence?.kellyFraction ?? Evidence.floor)
+    }
+
     public func quotes(for race: Race) -> [RunnerQuote] {
-        Engine.quotes(race: race, params: params, bankroll: available)
+        var p = params
+        p.kellyFraction = effectiveKellyFraction
+        return Engine.quotes(race: enriched(race), params: p, bankroll: available)
+    }
+
+    // MARK: Horses
+
+    public func profile(for name: String) -> HorseProfile? {
+        HorseProfile.key(name).flatMap { horses?[$0] }
+    }
+
+    /// Distance fit for a runner in this race, from runs strictly before it.
+    public func distanceFit(for runner: Runner, in race: Race) -> Double? {
+        guard let meters = Distance.meters(from: race.distance), let profile = profile(for: runner.name) else { return nil }
+        let earlier = profile.runs.filter { $0.raceID != race.id && $0.date < race.date }
+        return DistancePreference.estimate(runs: earlier, at: meters)
+    }
+
+    /// The race with each runner's distance fit filled in from its recorded runs.
+    public func enriched(_ race: Race) -> Race {
+        guard horses?.isEmpty == false, Distance.meters(from: race.distance) != nil else { return race }
+        var out = race
+        for i in out.runners.indices {
+            out.runners[i].set(.distanceFit, distanceFit(for: out.runners[i], in: race))
+        }
+        return out
+    }
+
+    public mutating func addRun(horse name: String, run: PastRun) {
+        guard let key = HorseProfile.key(name) else { return }
+        var all = horses ?? [:]
+        var profile = all[key] ?? HorseProfile(name: name)
+        profile.runs.removeAll { $0.id == run.id || ($0.raceID != nil && $0.raceID == run.raceID) }
+        profile.runs.append(run)
+        profile.runs.sort { $0.date < $1.date }
+        all[key] = profile
+        horses = all
+        updatedAt = Date()
+    }
+
+    public mutating func removeRun(horse name: String, runID: UUID) {
+        guard let key = HorseProfile.key(name), var profile = horses?[key] else { return }
+        profile.runs.removeAll { $0.id == runID }
+        horses?[key] = profile.runs.isEmpty ? nil : profile
+        updatedAt = Date()
+    }
+
+    /// Files every runner's result from an official race under its horse.
+    mutating func recordRuns(from race: Race) {
+        guard let meters = Distance.meters(from: race.distance) else { return }
+        let field = race.active
+        let n = field.count
+        guard n >= 2 else { return }
+        let placed = Array(race.finishOrder.prefix(3))
+        // Unplaced horses share the average of the positions we did not record.
+        let unplaced = Double(placed.count + 1 + n) / 2
+        for r in field {
+            let position = placed.firstIndex(of: r.id).map { Double($0 + 1) } ?? unplaced
+            addRun(horse: r.name, run: PastRun(date: race.date, meters: meters,
+                                               performance: PastRun.performance(position: position, fieldSize: n),
+                                               raceID: race.id))
+        }
+    }
+
+    // MARK: Evidence
+
+    /// Retrains on the earlier 80% of official races and scores the result on the latest 20%.
+    public mutating func refreshEvidence() {
+        let races = settledRaces.sorted { $0.date < $1.date }.map(enriched)
+        guard races.count >= Evidence.minimumRaces else {
+            evidence = Evidence(races: races.count, tested: 0, lossModel: 0, lossPublic: 0, lossUniform: 0,
+                                calibrationError: 0, kellyFraction: Evidence.floor)
+            return
+        }
+        let cut = Int((Double(races.count) * 0.8).rounded(.down))
+        let fitted = Trainer.fit(races: Array(races[..<cut]), base: ModelParams())
+        let test = Array(races[cut...])
+        let report = Trainer.report(Trainer.trainingSet(from: test), params: fitted)
+        let buckets = AppState.calibration(races: test, params: fitted)
+        let total = Double(buckets.map(\.count).reduce(0, +))
+        let ece = total > 0 ? buckets.reduce(0.0) { $0 + Double($1.count) / total * abs($1.winRate - $1.meanPredicted) } : 0
+        let beats = report.lossModel < report.lossPublic
+        evidence = Evidence(races: races.count, tested: test.count, lossModel: report.lossModel, lossPublic: report.lossPublic,
+                            lossUniform: report.lossUniform, calibrationError: ece,
+                            kellyFraction: Evidence.fraction(races: races.count, beatsCrowd: beats))
     }
 
     // MARK: Bets
@@ -133,7 +252,7 @@ public struct AppState: Codable, Equatable, Sendable {
         guard !race.isSettled else { throw BetError.raceSettled }
         guard stake >= 1, stake.isFinite, probablePayoutPer2 > 2 else { throw BetError.badStake }
         guard stake <= available + 1e-9 else { throw BetError.notEnoughBankroll }
-        let prob = Engine.exactas(race: race, params: params).first { $0.first == first && $0.second == second }?.prob ?? 0
+        let prob = Engine.exactas(race: enriched(race), params: params).first { $0.first == first && $0.second == second }?.prob ?? 0
         let bet = Bet(raceID: raceID, raceTitle: race.title, kind: .exacta, selection: [first, second],
                       selectionLabel: "#\(a.number) over #\(b.number)", stake: stake,
                       oddsAtBet: probablePayoutPer2 / 2 - 1, modelProb: prob, publicProb: 2 / probablePayoutPer2,
@@ -188,6 +307,8 @@ public struct AppState: Codable, Equatable, Sendable {
             }
             bets[i].settledAt = now
         }
+        recordRuns(from: race)
+        refreshEvidence()
         updatedAt = now
     }
 
@@ -195,15 +316,17 @@ public struct AppState: Codable, Equatable, Sendable {
 
     public var settledRaces: [Race] { races.filter(\.isSettled) }
 
-    public var fitReport: FitReport { Trainer.report(Trainer.trainingSet(from: settledRaces), params: params) }
+    public var fitReport: FitReport { Trainer.report(Trainer.trainingSet(from: settledRaces.map(enriched)), params: params) }
 
     /// Predicted win chance against how often those runners actually won.
-    public var calibration: [CalibrationBucket] {
+    public var calibration: [CalibrationBucket] { AppState.calibration(races: settledRaces.map(enriched), params: params) }
+
+    public static func calibration(races: [Race], params: ModelParams) -> [CalibrationBucket] {
         let edges: [Double] = [0, 0.05, 0.1, 0.2, 0.3, 0.5, 1.0001]
         var n = Array(repeating: 0, count: edges.count - 1)
         var sumP = Array(repeating: 0.0, count: edges.count - 1)
         var wins = Array(repeating: 0, count: edges.count - 1)
-        for race in settledRaces {
+        for race in races {
             let qs = Engine.quotes(race: race, params: params, bankroll: 0)
             for q in qs {
                 guard let b = (0..<n.count).first(where: { q.modelProb >= edges[$0] && q.modelProb < edges[$0 + 1] }) else { continue }
@@ -220,7 +343,8 @@ public struct AppState: Codable, Equatable, Sendable {
 
     public mutating func train() -> Bool {
         let before = params
-        params = Trainer.train(races: settledRaces, params: params)
+        params = Trainer.train(races: settledRaces.map(enriched), params: params)
+        refreshEvidence()
         updatedAt = Date()
         return params != before
     }

@@ -14,6 +14,7 @@ struct RaceDetailView: View {
     @State private var settling = false
     @State private var confirmingDelete = false
     @State private var briefing = false
+    @State private var editingDetails = false
 
     var body: some View {
         if let race = store.state.race(raceID) {
@@ -55,10 +56,18 @@ struct RaceDetailView: View {
                     .buttonStyle(PillButtonStyle())
                     .disabled(race.active.count < 2)
             }
+            if !race.isSettled {
+                Button("Edit race details") { editingDetails = true }
+                    .buttonStyle(PillButtonStyle(kind: .secondary, large: false))
+            }
             Button("Delete race") { confirmingDelete = true }
                 .buttonStyle(PillButtonStyle(kind: .secondary, large: false))
         }
         .inlineTitle()
+        .sheet(isPresented: $editingDetails) { RaceInfoSheet(raceID: raceID) }
+        .onAppear {
+            if Demo.screen == "runner", editing == nil { editing = race.runners.first { $0.name == "Marginal Gain" } }
+        }
         .sheet(item: $editing) { runner in RunnerSheet(raceID: raceID, runner: runner) }
         .sheet(item: $exacta) { quote in ExactaSheet(raceID: raceID, quote: quote) }
         .sheet(isPresented: $settling) { SettleSheet(raceID: raceID) }
@@ -119,7 +128,7 @@ struct RaceDetailView: View {
     }
 
     private func exactaList(_ race: Race) -> some View {
-        let combos = Array(Engine.exactas(race: race, params: store.state.params).prefix(12))
+        let combos = Array(Engine.exactas(race: store.state.enriched(race), params: store.state.params).prefix(12))
         return VStack(alignment: .leading, spacing: 12) {
             BodyText("Fair payouts for the likeliest finishes. Tap one, enter the probable payout from your app, and see if it's an overlay.")
             ForEach(combos) { combo in
@@ -292,5 +301,67 @@ struct ProbabilityBar: View {
         }
         .frame(height: 12)
         .accessibilityHidden(true)
+    }
+}
+
+/// Track, race number, distance and surface. Distance matters: it drives each horse's distance fit.
+struct RaceInfoSheet: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let raceID: UUID
+
+    @State private var track = ""
+    @State private var distance = ""
+    @State private var surface = "Dirt"
+    @State private var raceNumber = 1
+
+    var body: some View {
+        NavigationStack {
+            Page(glow: 0.3) {
+                PageHeader(eyebrow: "Race", title: "Details")
+                GlassPanel {
+                    Field(label: "Track", prompt: "Aqueduct", text: $track).wordsKeyboard()
+                    Field(label: "Distance", prompt: "6 furlongs", text: $distance)
+                    Text(Distance.meters(from: distance).map { "Read as \(Int($0.rounded())) metres" }
+                         ?? "Write it like 6 furlongs, 1 1/16 miles or 1200m")
+                        .font(.system(size: 14)).foregroundStyle(Palette.faint)
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionLabel("Surface")
+                        ChipRow(options: [("Dirt", "Dirt"), ("Turf", "Turf"), ("Synthetic", "Synthetic")], selection: $surface)
+                    }
+                    Stepper(value: $raceNumber, in: 1...20) {
+                        Text("Race \(raceNumber)").font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
+                    }
+                    .frame(minHeight: 44)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        store.update { s in
+                            guard var r = s.race(raceID) else { return }
+                            r.track = track.trimmingCharacters(in: .whitespaces)
+                            r.distance = distance.trimmingCharacters(in: .whitespaces)
+                            r.surface = surface
+                            r.raceNumber = raceNumber
+                            s.upsert(r)
+                        }
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .inlineTitle()
+        }
+        .sheetSizing()
+        .preferredColorScheme(.dark)
+        .onAppear {
+            guard let r = store.state.race(raceID) else { return }
+            track = r.track
+            distance = r.distance
+            surface = ["Dirt", "Turf", "Synthetic"].first { $0.lowercased() == r.surface.lowercased() } ?? "Dirt"
+            raceNumber = min(max(r.raceNumber, 1), 20)
+        }
     }
 }

@@ -5,6 +5,9 @@ import BenterCore
 struct BetsView: View {
     @Environment(Store.self) private var store
     @State private var cancelling: Bet?
+    @State private var cancellingPick: PickTicket?
+    @State private var collecting: PickTicket?
+    @State private var payout = ""
 
     var body: some View {
         let summary = store.state.summary
@@ -55,10 +58,24 @@ struct BetsView: View {
                     .frame(height: 180)
                 }
             }
-            if store.state.bets.isEmpty {
+            if store.state.bets.isEmpty && store.state.pickTickets.isEmpty {
                 GlassPanel {
                     Text("No bets yet").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
                     BodyText("Open a race, tap a runner and log a paper bet. Make the race official afterwards and the result lands here.")
+                }
+            }
+            if !store.state.pickTickets.isEmpty {
+                SectionLabel("Multi-race tickets")
+                ForEach(store.state.pickTickets) { ticket in
+                    let progress = store.state.progress(of: ticket)
+                    if ticket.status == .open {
+                        Button {
+                            if progress == .hit { payout = ""; collecting = ticket } else { cancellingPick = ticket }
+                        } label: { PickRow(ticket: ticket, progress: progress) }
+                            .buttonStyle(.plain)
+                    } else {
+                        PickRow(ticket: ticket, progress: progress)
+                    }
                 }
             }
             if !open.isEmpty {
@@ -79,6 +96,27 @@ struct BetsView: View {
                 cancelling = nil
             }
             Button("Keep it", role: .cancel) { cancelling = nil }
+        }
+        .confirmationDialog("Cancel this ticket?", isPresented: Binding(get: { cancellingPick != nil }, set: { if !$0 { cancellingPick = nil } }),
+                            titleVisibility: .visible) {
+            Button("Cancel ticket", role: .destructive) {
+                if let id = cancellingPick?.id { store.update { $0.cancelPick(id) } }
+                cancellingPick = nil
+            }
+            Button("Keep it", role: .cancel) { cancellingPick = nil }
+        }
+        .alert("What did it pay?", isPresented: Binding(get: { collecting != nil }, set: { if !$0 { collecting = nil } })) {
+            TextField("Total collected", text: $payout).decimalKeyboard()
+            Button("Save") {
+                if let id = collecting?.id, let amount = Double(payout), amount >= 0 {
+                    store.update { $0.collectPick(id, amount: amount) }
+                    store.say("Ticket settled")
+                }
+                collecting = nil
+            }
+            Button("Later", role: .cancel) { collecting = nil }
+        } message: {
+            Text("Every leg came in. Enter the total this ticket collected, as posted by the track.")
         }
     }
 }
@@ -120,5 +158,51 @@ struct BetRow: View {
         if let c = bet.closingOdds, bet.status != .open { parts.append("closed \(Odds.format(c))") }
         if bet.kind == .win || bet.kind == .exacta { parts.append("edge \(Fmt.signedPct(bet.edge))") }
         return parts.joined(separator: " · ")
+    }
+}
+
+struct PickRow: View {
+    let ticket: PickTicket
+    let progress: AppState.PickProgress
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                SectionLabel(ticket.title)
+                Text(ticket.selectionLabel).font(.system(size: 18, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(.white).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text("\(Fmt.money(ticket.cost)) · hit chance \(Fmt.pct(ticket.modelProb, digits: 1)) · edge \(Fmt.signedPct(ticket.edge))")
+                    .font(.system(size: 14)).foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 5) {
+                switch ticket.status {
+                case .won, .lost:
+                    Text(Fmt.signedMoney(ticket.profit)).font(.system(size: 18, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(ticket.profit >= 0 ? Palette.good : Palette.bad)
+                    Text(ticket.status == .won ? "won" : "lost").font(.system(size: 13)).foregroundStyle(Palette.faint)
+                case .void:
+                    Text("Refunded").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.dim)
+                case .open:
+                    if progress == .hit {
+                        Text("Hit").font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.good)
+                        Text("enter payout").font(.system(size: 13)).foregroundStyle(Palette.faint)
+                    } else {
+                        Text(Fmt.money(ticket.cost)).font(.system(size: 18, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+                        Text(live).font(.system(size: 13)).foregroundStyle(Palette.faint)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(minHeight: 76)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.panel))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.hairline))
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private var live: String {
+        if case .running(let done) = progress { return "\(done) of \(ticket.legs) in" }
+        return "open"
     }
 }

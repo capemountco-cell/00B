@@ -5,6 +5,7 @@ struct RacesView: View {
     @Environment(Store.self) private var store
     @State private var path: [UUID] = []
     @State private var adding = false
+    @State private var picking = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -19,6 +20,7 @@ struct RacesView: View {
                 if store.state.races.isEmpty {
                     emptyState
                 } else {
+                    slip
                     ForEach(store.state.races) { race in
                         NavigationLink(value: race.id) { RaceRow(race: race) }
                             .buttonStyle(.plain)
@@ -27,8 +29,14 @@ struct RacesView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if !store.state.races.isEmpty {
-                    Button { adding = true } label: { Label("Add a race", systemImage: "plus") }
-                        .buttonStyle(PillButtonStyle())
+                    HStack(spacing: 10) {
+                        if store.state.races.filter({ !$0.isSettled }).count >= 2 {
+                            Button("Pick 5 / 6") { picking = true }
+                                .buttonStyle(PillButtonStyle(kind: .secondary))
+                        }
+                        Button { adding = true } label: { Label("Add a race", systemImage: "plus") }
+                            .buttonStyle(PillButtonStyle())
+                    }
                         .padding(.horizontal, 20)
                         .padding(.vertical, 12)
                         .frame(maxWidth: 640)
@@ -41,12 +49,56 @@ struct RacesView: View {
             .onAppear {
                 if Demo.screen == "race" || Demo.screen == "runner", path.isEmpty, let first = store.state.races.first { path = [first.id] }
                 if Demo.screen == "add" { adding = true }
+                if Demo.screen == "pick" { picking = true }
             }
+            .sheet(isPresented: $picking) { PickSheet() }
             .sheet(isPresented: $adding) {
                 NewRaceSheet { race in
                     store.update { $0.upsert(race) }
                     path = [race.id]
                 }
+            }
+        }
+    }
+
+    /// Every bet the model would make right now, in one list to copy into a betting app.
+    private var slipLines: [(race: Race, text: String)] {
+        var lines: [(race: Race, text: String)] = []
+        let open = store.state.races.filter { !$0.isSettled }
+            .sorted { ($0.track, $0.raceNumber) < ($1.track, $1.raceNumber) }
+        for race in open where !store.state.bets.contains(where: { $0.raceID == race.id && $0.status == .open }) {
+            for q in store.state.quotes(for: race) where q.stake > 0 {
+                guard let r = race.runner(q.id) else { continue }
+                lines.append((race: race, text: "\(race.track.isEmpty ? "Race" : race.track) R\(race.raceNumber): \(Fmt.money(q.stake)) to win on #\(r.number) \(r.name) at \(Odds.format(q.odds)) or better"))
+            }
+        }
+        return lines
+    }
+
+    @ViewBuilder private var slip: some View {
+        let lines = slipLines
+        if !lines.isEmpty {
+            GlassPanel {
+                SectionLabel("Bets to place now")
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Button { path = [line.race.id] } label: {
+                        HStack {
+                            Text(line.text).font(.system(size: 16, weight: .medium)).foregroundStyle(.white)
+                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.faint)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button {
+                    Clipboard.copy(lines.map(\.text).joined(separator: "\n"))
+                    store.say("Bets copied")
+                } label: { Label("Copy all", systemImage: "doc.on.doc") }
+                    .buttonStyle(PillButtonStyle(kind: .secondary, large: false))
+                BodyText("Open a race to log the bet once you have placed it. Races you have already bet are left out.")
             }
         }
     }

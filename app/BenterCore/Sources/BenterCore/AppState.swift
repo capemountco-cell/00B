@@ -66,6 +66,8 @@ public struct AppState: Codable, Equatable, Sendable {
     /// Past runs by horse, keyed by `HorseProfile.key`.
     public var horses: [String: HorseProfile]?
     public var evidence: Evidence?
+    /// Multi-race tickets (Pick 3 to Pick 6).
+    public var picks: [PickTicket]?
 
     public init() {}
 
@@ -86,6 +88,17 @@ public struct AppState: Codable, Equatable, Sendable {
                 if let d = b.oddsDrift { drifts.append(d) }
             }
         }
+        for t in pickTickets {
+            switch t.status {
+            case .open: s.open += 1; s.openStake += t.cost
+            case .void: break
+            case .won, .lost:
+                s.settled += 1
+                s.staked += t.cost
+                s.returned += t.returned
+                if t.status == .won { s.won += 1 }
+            }
+        }
         if !drifts.isEmpty { s.meanDrift = drifts.reduce(0, +) / Double(drifts.count) }
         return s
     }
@@ -96,13 +109,15 @@ public struct AppState: Codable, Equatable, Sendable {
     public var available: Double { bankroll - summary.openStake }
 
     public var equityCurve: [EquityPoint] {
-        let done = bets.filter { $0.status == .won || $0.status == .lost }
-            .sorted { ($0.settledAt ?? $0.placedAt) < ($1.settledAt ?? $1.placedAt) }
+        var done: [(date: Date, profit: Double)] = bets.filter { $0.status == .won || $0.status == .lost }
+            .map { ($0.settledAt ?? $0.placedAt, $0.profit) }
+        done += pickTickets.filter { $0.status == .won || $0.status == .lost }.map { ($0.settledAt ?? $0.placedAt, $0.profit) }
+        done.sort { $0.date < $1.date }
         var running = startingBankroll
-        var pts = [EquityPoint(index: 0, date: done.first?.placedAt ?? updatedAt, bankroll: running)]
-        for (i, b) in done.enumerated() {
-            running += b.profit
-            pts.append(EquityPoint(index: i + 1, date: b.settledAt ?? b.placedAt, bankroll: running))
+        var pts = [EquityPoint(index: 0, date: done.first?.date ?? updatedAt, bankroll: running)]
+        for (i, d) in done.enumerated() {
+            running += d.profit
+            pts.append(EquityPoint(index: i + 1, date: d.date, bankroll: running))
         }
         return pts
     }
@@ -120,6 +135,7 @@ public struct AppState: Codable, Equatable, Sendable {
     public mutating func deleteRace(_ id: UUID) {
         races.removeAll { $0.id == id }
         bets.removeAll { $0.raceID == id && $0.status == .open }
+        if picks != nil { picks = pickTickets.filter { !($0.status == .open && $0.raceIDs.contains(id)) } }
         updatedAt = Date()
     }
 
@@ -307,6 +323,7 @@ public struct AppState: Codable, Equatable, Sendable {
             }
             bets[i].settledAt = now
         }
+        settlePicks(now: now)
         recordRuns(from: race)
         refreshEvidence()
         updatedAt = now

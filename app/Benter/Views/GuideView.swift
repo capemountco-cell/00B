@@ -29,6 +29,8 @@ struct GuideView: View {
               body: "Same playbook as a quant fund: many small bets with a measured edge, sizing by Kelly, obsessive data cleaning, and constant checks that predictions match outcomes. The difference is cost. A stock trade costs a few hundredths of a percent; a win bet costs about 17% before you start."),
         Topic(title: "What the app does",
               body: "Crowd: the odds with the track's take removed. Model: your inputs through a multinomial logit, blended with the crowd in log space. Edge: expected profit per dollar after a haircut for late odds moves. Stake: Kelly for outcomes where only one can win, scaled down and capped per race. Place, show and exacta chances use Harville's formula with Benter's corrections (0.81 for second, 0.65 for third). Training learns from second and third place too (Bolton and Chapman), is checked on races it has not seen, and stakes stay small until that check is passed. Each horse's runs build a distance preference curve (Benter, Miel and Turnbough)."),
+        Topic(title: "Pick 5 and Pick 6",
+              body: "Add the races in the sequence, then tap Pick 5 / 6 on the Races tab. Benter starts with its top horse in each leg and spends the rest of your budget wherever one more horse buys the most extra chance of hitting, so it covers wide-open races and stands alone on standouts. The verdict compares the model's chance with what the pool is likely to pay. With no carryover you are fighting a take of 15% to 25%, so most days the answer is pass. Races are treated as independent and the payout is inferred from win odds, so treat the numbers as estimates."),
     ]
 
     private let papers: [(String, String)] = [

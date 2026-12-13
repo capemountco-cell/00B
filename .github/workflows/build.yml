@@ -85,7 +85,7 @@ jobs:
           xcrun simctl ui "$UDID" appearance dark
           xcrun simctl install "$UDID" build-sim/Build/Products/Debug-iphonesimulator/Benter.app
           mkdir -p shots
-          for screen in onboarding races race runner add bets model guide; do
+          for screen in onboarding races race runner add pick bets model guide; do
             xcrun simctl launch "$UDID" com.capemount.benter -demo $screen
             sleep 7
             xcrun simctl io "$UDID" screenshot shots/$screen.png

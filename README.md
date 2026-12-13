@@ -9,6 +9,7 @@ whether the model actually beats the crowd.
 - `app/BenterCore` — Swift package with all the logic (odds, model, Kelly, Harville,
   training, ledger) and its unit tests. `swift test` runs them on macOS or Linux.
 - `app/Benter` — SwiftUI screens shared by the iOS and macOS targets.
+  The Races tab lists the bets to place now and builds Pick 3 to Pick 6 tickets for a budget.
 - `app/project.yml` — XcodeGen spec. Run `xcodegen generate` in `app/` to get `Benter.xcodeproj`.
 - `supabase/functions/benter-api` — the one server endpoint (Supabase project `fillsign`).
   It holds the OpenAI key, reads race cards, writes briefs and stores cloud backups.

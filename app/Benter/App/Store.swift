@@ -158,6 +158,17 @@ enum Demo {
         live.runners[4].odds = 9
         live.notes = ""
         s.upsert(live)
+        if screen == "pick" {
+            for n in 1...4 {
+                var race = SampleData.race()
+                race.track = "Aqueduct"
+                race.raceNumber = 7 + n
+                race.notes = ""
+                for i in race.runners.indices { race.runners[i].odds = (race.runners[i].odds ?? 5) * (0.7 + 0.11 * Double((i * 5 + n * 3) % 7)) }
+                s.upsert(race)
+            }
+            return s
+        }
         _ = try? s.placeBet(raceID: live.id, runnerID: live.runners[4].id, kind: .win, stake: 18)
         return s
     }

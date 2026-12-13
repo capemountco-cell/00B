@@ -159,9 +159,15 @@ public enum BrisnetFile {
 
 extension AppState {
     public struct ImportSummary: Equatable, Sendable {
-        public var added = 0
-        public var updated = 0
-        public var horses = 0
+        public var added: Int
+        public var updated: Int
+        public var horses: Int
+
+        public init(added: Int = 0, updated: Int = 0, horses: Int = 0) {
+            self.added = added
+            self.updated = updated
+            self.horses = horses
+        }
     }
 
     /// Adds a Brisnet card. A race already in the app (same track, number and day, not yet official) keeps its

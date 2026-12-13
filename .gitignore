@@ -1,1 +1,12 @@
-node_modules/
+.DS_Store
+.build/
+app/Benter.xcodeproj/
+app/build-ios/
+app/build-mac/
+app/Payload/
+app/dmgroot/
+app/*.ipa
+app/*.dmg
+app/*.log
+app/build-sim/
+app/shots/
